@@ -46,7 +46,19 @@ public:
 	//-------------------------------------------------------------------
 	// For the harness.
 	//-------------------------------------------------------------------
+	/// 1 for seconds, 0.001 for milliseconds, 0 to go back to undecided and let
+	/// the plugin vote on the unit as it does in a host.
 	void SetClockScaleForTest( double scale );
+	double ClockScaleForTest() const
+	{
+		return clockScale;
+	}
+
+	/// The step, in seconds, the audio envelope was last advanced by.
+	double LastStepForTest() const
+	{
+		return lastStep;
+	}
 
 	/// Replace the generated sheet with these facets, drawn as given
 	/// (Crumple, Flatten and Relief no longer apply), so a check can put one
@@ -137,6 +149,12 @@ private:
 	int millisVotes     = 0;
 	double now          = 0.0;
 	double lastNow      = -1.0;
+	double lastStep     = 0.0;
+
+	/// The host time of the last draw that counted as a frame, and how many
+	/// draws in a row since have repeated it. See ProcessOpenGL.
+	double lastDrawRaw = -1.0;
+	int repeatRun      = 0;
 
 	audio::Analyser analyser;
 };

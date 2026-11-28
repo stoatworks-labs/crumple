@@ -7,6 +7,8 @@
 
 #if defined( _WIN32 )
 	#include <windows.h>
+#else
+	#include <sys/stat.h>
 #endif
 
 namespace crumple::diag
@@ -67,8 +69,18 @@ void createDirectories( const std::string& path )
 	}
 	CreateDirectoryA( path.c_str(), nullptr );
 #else
-	std::string command = "mkdir -p '" + path + "'";
-	(void)std::system( command.c_str() );
+	//mkdir(2), a component at a time -- never `mkdir -p` through the shell.
+	//std::system forks the host, costs milliseconds, and a quote anywhere in
+	//the path ($HOME included) ends the quoted argument early, so the command
+	//is a syntax error and the folder is never made: no log, silently.
+	std::string partial;
+	for( size_t i = 0; i <= path.size(); ++i )
+	{
+		if( i == path.size() || ( path[ i ] == '/' && i > 0 ) )
+			(void)::mkdir( partial.c_str(), 0755 );//EEXIST is the usual answer
+		if( i < path.size() )
+			partial += path[ i ];
+	}
 #endif
 }
 

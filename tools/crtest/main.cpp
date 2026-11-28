@@ -17,11 +17,22 @@
         --lambert     each facet of a known crease is lit by Lambert, exactly
         --shadow      a ridge of height H under a lamp at elevation e casts a
                       shadow H / tan e long
-        --state       the GL state the host hands over is the state it gets back
+        --state       the GL state the host hands over is the state it gets back,
+                      its own program, buffers and textures included
+        --alpha       a see-through picture is the opaque one, as an 8-bit host
+                      stores it, faded by its alpha and nothing else
+        --clock       Resolume's millisecond clock is found and joined without
+                      the changeover frame jumping
+        --construct   the constructor takes microseconds and touches no disk;
+                      the log folder (with a quote in its path) comes at InitGL
         --monotone    raising Crumple only ever raises the sheet, and the
                       facets are a true triangulation of the frame
-        --negative    every check above, against a wrong model, must fail
+        --negative    every numeric check above, against a wrong model, must fail
         --bench       time a frame at 720p through 4K
+
+    --repeat N draws every frame N times at one host time, as Resolume does
+    for its preview, output and thumbnails; verify.sh holds a take drawn 3 and
+    12 times a frame to the take drawn once, byte for byte.
 
     Every length is a fraction of the frame height, so a slope is the same
     number at any raster; the checks that read pixels run at two rasters
@@ -30,6 +41,7 @@
 
 #include "Controls.h"
 #include "Crumple.h"
+#include "Diag.h"
 #include "Sheet.h"
 
 #include <OpenGL/OpenGL.h>
@@ -41,11 +53,13 @@
 #include <cmath>
 #include <cstdarg>
 #include <cstdio>
+#include <cstdlib>
 #include <cstring>
 #include <fstream>
 #include <map>
 #include <sstream>
 #include <string>
+#include <thread>
 #include <unistd.h>
 #include <vector>
 
@@ -93,6 +107,8 @@ struct Perturb
 	double flatSlack    = 0.0;  ///< --flat adds this to the expected output
 	bool reseeded       = false;///< --monotone scores against another seed's sheet
 	bool expectShallowing = false;///< --monotone expects |h| to FALL as Crumple rises
+	double alphaSlack   = 0.0;  ///< --alpha expects the see-through output this much brighter
+	double clockFrames  = 1.0;  ///< --clock expects the changeover to step this many frames
 };
 
 //---------------------------------------------------------------------------
@@ -389,6 +405,9 @@ struct Rig
 	int frame            = 0;
 	double fps           = 60.0;
 	AudioFeed feed       = AudioFeed::Silence;
+	/// Draws per frame, all at the same host time, as Resolume draws every
+	/// instant for its preview, its output and its thumbnails.
+	int repeat           = 1;
 
 	ProcessOpenGLStruct process    = {};
 	FFGLTextureStruct inputStruct  = {};
@@ -464,17 +483,20 @@ struct Rig
 		for( int i = 0; i < frames; ++i )
 		{
 			const double seconds = static_cast< double >( frame ) / fps;
-			plugin.SetTime( seconds );
-			feedAudio( plugin, seconds, feed );
 			++frame;
-			glBindFramebuffer( GL_FRAMEBUFFER, outputFBO );
-			glViewport( 0, 0, width, height );
-			glClearColor( 0.0f, 0.0f, 0.0f, 0.0f );
-			glClear( GL_COLOR_BUFFER_BIT );
-			if( plugin.ProcessOpenGL( &process ) != FF_SUCCESS )
+			for( int draw = 0; draw < std::max( repeat, 1 ); ++draw )
 			{
-				std::fprintf( stderr, "ProcessOpenGL failed\n" );
-				return false;
+				plugin.SetTime( seconds );
+				feedAudio( plugin, seconds, feed );
+				glBindFramebuffer( GL_FRAMEBUFFER, outputFBO );
+				glViewport( 0, 0, width, height );
+				glClearColor( 0.0f, 0.0f, 0.0f, 0.0f );
+				glClear( GL_COLOR_BUFFER_BIT );
+				if( plugin.ProcessOpenGL( &process ) != FF_SUCCESS )
+				{
+					std::fprintf( stderr, "ProcessOpenGL failed\n" );
+					return false;
+				}
 			}
 		}
 		return true;
@@ -958,14 +980,40 @@ int runState( const Perturb& )
 {
 	std::printf( "\n=== state: what the host hands over is what it gets back\n" );
 
-	//A host-like context: a vertex array of its own bound, blending on with
-	//its own function, a clear colour, a scissor box, texture unit 3 active --
-	//none of which the plugin has any business keeping.
+	//A host-like context, dirtied: a vertex array, an array buffer and a
+	//program of its own bound, its own textures on units 0 to 3 with unit 3
+	//active, blending on with its own function, a clear colour, a scissor box,
+	//and pixel alignments that are not the defaults -- none of which the
+	//plugin has any business changing. The first frame builds the sheet, the
+	//next two are the composite alone; both paths must hand it all back.
 	Rig rig;
 	if( !rig.Init( 320, 180 ) )
 		return 1;
-	GLuint hostArray = 0;
+	GLuint hostArray = 0, hostBuffer = 0, hostTextures[ 4 ] = {};
 	glGenVertexArrays( 1, &hostArray );
+	glGenBuffers( 1, &hostBuffer );
+	glGenTextures( 4, hostTextures );
+	for( GLuint texture : hostTextures )
+	{
+		glBindTexture( GL_TEXTURE_2D, texture );
+		glTexImage2D( GL_TEXTURE_2D, 0, GL_RGBA8, 4, 4, 0, GL_RGBA, GL_UNSIGNED_BYTE, nullptr );
+	}
+	glBindTexture( GL_TEXTURE_2D, 0 );
+	const GLuint hostProgram = [] {
+		const char* vs = "#version 410 core\nvoid main() { gl_Position = vec4( 0.0 ); }\n";
+		const char* fs = "#version 410 core\nout vec4 c;\nvoid main() { c = vec4( 1.0 ); }\n";
+		const GLuint program = glCreateProgram();
+		for( const auto& stage : { std::pair< GLenum, const char* > { GL_VERTEX_SHADER, vs }, { GL_FRAGMENT_SHADER, fs } } )
+		{
+			const GLuint shader = glCreateShader( stage.first );
+			glShaderSource( shader, 1, &stage.second, nullptr );
+			glCompileShader( shader );
+			glAttachShader( program, shader );
+			glDeleteShader( shader );
+		}
+		glLinkProgram( program );
+		return program;
+	}();
 	int problems = 0;
 	std::string what;
 
@@ -974,63 +1022,268 @@ int runState( const Perturb& )
 		glBindFramebuffer( GL_FRAMEBUFFER, rig.outputFBO );
 		glViewport( 7, 5, 300, 170 );
 		glBindVertexArray( hostArray );
+		glBindBuffer( GL_ARRAY_BUFFER, hostBuffer );
 		glEnable( GL_BLEND );
 		glBlendFuncSeparate( GL_SRC_ALPHA, GL_ONE_MINUS_SRC_ALPHA, GL_ONE, GL_ZERO );
 		glClearColor( 0.2f, 0.3f, 0.4f, 0.5f );
 		glEnable( GL_SCISSOR_TEST );
 		glScissor( 0, 0, 320, 180 );
+		glPixelStorei( GL_UNPACK_ALIGNMENT, 1 );
+		glPixelStorei( GL_PACK_ALIGNMENT, 2 );
+		for( int u = 0; u < 4; ++u )
+		{
+			glActiveTexture( static_cast< GLenum >( GL_TEXTURE0 + u ) );
+			glBindTexture( GL_TEXTURE_2D, hostTextures[ u ] );
+		}
 		glActiveTexture( GL_TEXTURE3 );
-		glActiveTexture( GL_TEXTURE0 );
-		glUseProgram( 0 );
+		glUseProgram( hostProgram );
 
 		rig.plugin.SetTime( frame / 60.0 );
 		if( rig.plugin.ProcessOpenGL( &rig.process ) != FF_SUCCESS )
 			return 1;
 
-		GLint viewport[ 4 ] = {}, array = 0, program = 0, unit = 0, fbo = 0, src = 0, dst = 0;
+		GLint viewport[ 4 ] = {}, array = 0, buffer = 0, program = 0, unit = 0, fbo = 0, src = 0, dst = 0, unpack = 0,
+		      pack = 0;
 		GLfloat clear[ 4 ] = {};
 		glGetIntegerv( GL_VIEWPORT, viewport );
 		glGetIntegerv( GL_VERTEX_ARRAY_BINDING, &array );
+		glGetIntegerv( GL_ARRAY_BUFFER_BINDING, &buffer );
 		glGetIntegerv( GL_CURRENT_PROGRAM, &program );
 		glGetIntegerv( GL_ACTIVE_TEXTURE, &unit );
 		glGetIntegerv( GL_FRAMEBUFFER_BINDING, &fbo );
 		glGetIntegerv( GL_BLEND_SRC_RGB, &src );
 		glGetIntegerv( GL_BLEND_DST_RGB, &dst );
+		glGetIntegerv( GL_UNPACK_ALIGNMENT, &unpack );
+		glGetIntegerv( GL_PACK_ALIGNMENT, &pack );
 		glGetFloatv( GL_COLOR_CLEAR_VALUE, clear );
 
 		auto expect = [ & ]( bool ok, const char* name ) {
 			if( !ok )
 			{
 				++problems;
-				what += std::string( " " ) + name;
+				if( what.find( name ) == std::string::npos )
+					what += std::string( " " ) + name;
 			}
 		};
 		expect( viewport[ 0 ] == 7 && viewport[ 1 ] == 5 && viewport[ 2 ] == 300 && viewport[ 3 ] == 170, "viewport" );
 		expect( array == static_cast< GLint >( hostArray ), "vertex-array" );
-		expect( program == 0, "program" );
-		expect( unit == GL_TEXTURE0, "active-unit" );
+		expect( buffer == static_cast< GLint >( hostBuffer ), "array-buffer" );
+		expect( program == static_cast< GLint >( hostProgram ), "program" );
+		expect( unit == GL_TEXTURE3, "active-unit" );
 		expect( fbo == static_cast< GLint >( rig.outputFBO ), "framebuffer" );
 		expect( glIsEnabled( GL_BLEND ) && src == GL_SRC_ALPHA && dst == GL_ONE_MINUS_SRC_ALPHA, "blend" );
 		expect( glIsEnabled( GL_SCISSOR_TEST ), "scissor" );
 		expect( clear[ 0 ] == 0.2f && clear[ 1 ] == 0.3f && clear[ 2 ] == 0.4f && clear[ 3 ] == 0.5f, "clear-colour" );
+		expect( unpack == 1 && pack == 2, "pixel-alignment" );
 		for( int u = 0; u < 8; ++u )
 		{
 			GLint bound = 0;
 			glActiveTexture( static_cast< GLenum >( GL_TEXTURE0 + u ) );
 			glGetIntegerv( GL_TEXTURE_BINDING_2D, &bound );
-			expect( bound == 0, "texture-unit" );
+			expect( bound == static_cast< GLint >( u < 4 ? hostTextures[ u ] : 0 ), "texture-units" );
 		}
 		glActiveTexture( GL_TEXTURE0 );
 	}
 
 	glDisable( GL_SCISSOR_TEST );
 	glDisable( GL_BLEND );
+	glUseProgram( 0 );
 	glBindVertexArray( 0 );
+	glBindBuffer( GL_ARRAY_BUFFER, 0 );
+	for( int u = 3; u >= 0; --u )
+	{
+		glActiveTexture( static_cast< GLenum >( GL_TEXTURE0 + u ) );
+		glBindTexture( GL_TEXTURE_2D, 0 );
+	}
+	glPixelStorei( GL_UNPACK_ALIGNMENT, 4 );
+	glPixelStorei( GL_PACK_ALIGNMENT, 4 );
+	glDeleteProgram( hostProgram );
+	glDeleteTextures( 4, hostTextures );
+	glDeleteBuffers( 1, &hostBuffer );
 	glDeleteVertexArrays( 1, &hostArray );
 
-	Check( problems == 0, fmt( "three frames: viewport, vertex array, program, active unit, framebuffer, blend, scissor, "
-	                           "clear colour and eight texture units all as the host left them (%d wrong:%s)",
+	Check( problems == 0, fmt( "three frames: viewport, vertex array, array buffer, program, active unit, framebuffer, "
+	                           "blend, scissor, clear colour, pixel alignment and eight texture units all as the host "
+	                           "left them (%d wrong:%s)",
 	                           problems, what.empty() ? " none" : what.c_str() ) );
+	return Verdict();
+}
+
+//===========================================================================
+// --clock
+//===========================================================================
+int runClock( const Perturb& perturb )
+{
+	std::printf( "\n=== clock: a host clock in milliseconds, as Resolume sends it, is found and joined without a jump\n" );
+
+	//Resolume's SetTime is in milliseconds, and a large number (about 1e5 s
+	//on a Mac). Until the plugin has voted on the unit it runs on the wall
+	//clock, so the frame where it changes over must take the HOST's step,
+	//not the gap between the two clocks -- which the 0.25 s clamp turns into
+	//a quarter-second release in one frame. Frames are paced to the wall
+	//clock, as a host paces them, and each is drawn three times.
+	Rig rig;
+	if( !rig.Init( 320, 180 ) )
+		return 1;
+	rig.plugin.SetClockScaleForTest( 0.0 );
+	constexpr double kOrigin = 1.0e8;//milliseconds
+	constexpr int kFrames    = 40;
+	const auto start         = std::chrono::steady_clock::now();
+	double worst = 0.0, switchStep = -1.0;
+	int decidedAt = -1;
+	for( int frame = 0; frame < kFrames; ++frame )
+	{
+		std::this_thread::sleep_until( start + std::chrono::microseconds( static_cast< long long >( frame * 1.0e6 / 60.0 ) ) );
+		const double before = rig.plugin.ClockScaleForTest();
+		for( int draw = 0; draw < 3; ++draw )
+		{
+			rig.plugin.SetTime( kOrigin + frame * 1000.0 / 60.0 );
+			glBindFramebuffer( GL_FRAMEBUFFER, rig.outputFBO );
+			glViewport( 0, 0, rig.width, rig.height );
+			if( rig.plugin.ProcessOpenGL( &rig.process ) != FF_SUCCESS )
+				return 1;
+			if( draw == 0 )
+			{
+				worst = std::max( worst, rig.plugin.LastStepForTest() );
+				if( before == 0.0 && rig.plugin.ClockScaleForTest() != 0.0 )
+				{
+					decidedAt  = frame;
+					switchStep = rig.plugin.LastStepForTest();
+				}
+			}
+		}
+	}
+	Check( rig.plugin.ClockScaleForTest() == 0.001 && decidedAt > 0,
+	       fmt( "the unit is milliseconds (scale %g), decided at frame %d", rig.plugin.ClockScaleForTest(), decidedAt ) );
+	Check( std::fabs( switchStep - perturb.clockFrames / 60.0 ) < 1e-6,
+	       fmt( "the frame it changes clocks advances by the host's own step: %.4f s (a frame is %.4f s)", switchStep,
+	            1.0 / 60.0 ) );
+	//Before the unit is decided the step is the wall clock's, and the first
+	//frame builds the sheet, so a frame or two of real time is honest. The
+	//bug this guards against was a quarter of a second.
+	Check( worst < 0.1, fmt( "no frame advances the audio by more than 0.1 s: the longest was %.4f s", worst ) );
+	return Verdict();
+}
+
+//===========================================================================
+// --alpha
+//===========================================================================
+int runAlpha( const Perturb& perturb )
+{
+	std::printf( "\n=== alpha: a see-through picture comes out as the opaque one would, faded by its alpha and nothing else\n" );
+
+	//An effect's input and output are premultiplied. The lamp multiplies, so
+	//in float a premultiplied pixel lit is the straight one lit, premultiplied
+	//-- but a host stores 8 bits, which clamps an opaque pixel at 1 and a
+	//half-transparent one at 1 too, not at its alpha. A lit facet or a sheen
+	//highlight then leaves a soft edge's colour above its alpha: brighter than
+	//the opaque picture faded, and no longer a valid premultiplied pixel. So
+	//against the card at alpha 1: the same card at alpha 1/2 must be exactly
+	//half of the opaque output as a host would store it, every channel.
+	const int w = 480, h = 270;
+	const Floats opaque = buildCard( w, h );
+	Floats half         = opaque;
+	for( float& v : half )
+		v *= 0.5f;
+	Floats clear( opaque.size(), 0.0f );
+
+	auto render = [ & ]( const Floats& card, Floats& out ) {
+		Rig rig;
+		if( !rig.Init( w, h, &card ) )
+			return false;
+		rig.Set( PT_RELIEF, 0.8f );
+		rig.Set( PT_SHEEN, 1.0f );
+		if( !rig.Render( 2 ) )
+			return false;
+		out = rig.Output();
+		return true;
+	};
+	Floats a, b, c;
+	if( !render( opaque, a ) || !render( half, b ) || !render( clear, c ) )
+		return 1;
+
+	double worst = 0.0;
+	int over = 0, bright = 0;
+	for( size_t i = 0; i < a.size(); i += 4 )
+	{
+		for( int k = 0; k < 4; ++k )
+		{
+			//What a host storing 8 bits keeps of each: 0..1.
+			const double opaqueStored = std::clamp( static_cast< double >( a[ i + k ] ), 0.0, 1.0 );
+			const double halfStored   = std::clamp( static_cast< double >( b[ i + k ] ), 0.0, 1.0 );
+			worst = std::max( worst, std::fabs( halfStored - ( 0.5 * opaqueStored + perturb.alphaSlack ) ) );
+		}
+		bright += a[ i ] > 1.0f || a[ i + 1 ] > 1.0f || a[ i + 2 ] > 1.0f;
+		for( int k = 0; k < 3; ++k )
+			if( b[ i + k ] > b[ i + 3 ] + 1e-6f || b[ i + k ] < 0.0f )
+			{
+				++over;
+				break;
+			}
+	}
+	double stray = 0.0;
+	for( float v : c )
+		stray = std::max( stray, static_cast< double >( std::fabs( v ) ) );
+
+	Check( over == 0, fmt( "at alpha 1/2 every pixel is a valid premultiplied one, colour within 0..alpha (%d not; %d of "
+	                       "the opaque picture's pixels are lit past white)",
+	                       over, bright ) );
+	Check( worst < 1e-5, fmt( "at alpha 1/2 the output is half the opaque output as a host stores it, to %.1e (bound 1e-5)",
+	                          worst ) );
+	Check( stray == 0.0, fmt( "a fully transparent picture stays fully transparent: nothing lit, glossed or marked (%.1e)",
+	                          stray ) );
+	return Verdict();
+}
+
+//===========================================================================
+// --construct
+//===========================================================================
+int runConstruct()
+{
+	std::printf( "\n=== construct: the constructor takes microseconds and touches no disk; the log folder comes at InitGL\n" );
+
+	//Arena deinitialises one instance on another thread while it creates the
+	//next, and deletes the SDK's prototype mid-instantiateGL if a constructor
+	//is slow. The log folder is made at InitGL, by mkdir(2): a shell command
+	//costs milliseconds and a quote in the path breaks it -- so the path here
+	//has one.
+	char base[] = "/tmp/crtest-construct-XXXXXX";
+	if( mkdtemp( base ) == nullptr )
+		return 1;
+	const std::string folder = std::string( base ) + "/it's here/logs";
+	setenv( "CRUMPLE_LOG_DIR", folder.c_str(), 1 );
+
+	const auto start      = std::chrono::steady_clock::now();
+	auto* plugin          = new CrumplePlugin();
+	const double micros   = std::chrono::duration< double, std::micro >( std::chrono::steady_clock::now() - start ).count();
+	const bool untouched  = access( base, F_OK ) == 0 && access( ( std::string( base ) + "/it's here" ).c_str(), F_OK ) != 0;
+	Check( micros < 2000.0, fmt( "the first constructor took %.0f us (bound 2000)", micros ) );
+	Check( untouched, "constructing touched no disk" );
+
+	std::string log;
+	CGLContextObj context = createContext();
+	if( context != nullptr )
+	{
+		FFGLViewportStruct viewport = { 0, 0, 64, 64 };
+		const bool initialised      = plugin->InitGL( &viewport ) == FF_SUCCESS;
+		plugin->DeInitGL();
+		CGLSetCurrentContext( nullptr );
+		CGLDestroyContext( context );
+		if( initialised )
+		{
+			std::ifstream file( diag::logPath() );
+			std::stringstream text;
+			text << file.rdbuf();
+			log = text.str();
+		}
+	}
+	delete plugin;
+	Check( log.find( "initialised" ) != std::string::npos,
+	       fmt( "InitGL made the log folder, quote and all, and logged to it (%s)", diag::logPath().c_str() ) );
+
+	const std::string remove = "rm -rf '" + std::string( base ) + "'";//base has no quote
+	(void)std::system( remove.c_str() );
+	unsetenv( "CRUMPLE_LOG_DIR" );
 	return Verdict();
 }
 
@@ -1077,6 +1330,17 @@ int runNegative()
 		Perturb p;
 		p.expectShallowing = true;
 		cases.push_back( { "monotone (depth)", runMonotone, p, "expect the sheet to flatten as Crumple rises" } );
+	}
+
+	{
+		Perturb p;
+		p.alphaSlack = 1.0 / 255.0;
+		cases.push_back( { "alpha", runAlpha, p, "expect the see-through output one 8-bit code value brighter" } );
+	}
+	{
+		Perturb p;
+		p.clockFrames = 2.0;
+		cases.push_back( { "clock", runClock, p, "expect the changeover frame to step two frames" } );
 	}
 
 	int unfalsifiable = 0;
@@ -1297,11 +1561,12 @@ float valueAt( const Track& track, int frame )
 /// synthetic 60 fps clock -- so a stall in ffmpeg cannot show up as the water
 /// speeding up afterwards.
 int runPipe( int width, int height, const std::string& scriptPath, int filmFrames, bool beat,
-             const std::vector< std::string >& settings, double fps )
+             const std::vector< std::string >& settings, double fps, int repeat )
 {
 	Rig rig;
 	if( !rig.Init( width, height ) )
 		return 1;
+	rig.repeat = repeat;
 	//The clock the frames are stamped with: a take at 30 fps must run the
 	//effect at 30 fps, or everything in it moves at twice the speed it
 	//will play back at.
@@ -1419,6 +1684,7 @@ int main( int argc, char** argv )
 	std::string scriptPath;
 	int filmFrames = -1;
 	double fps     = 60.0;
+	int repeat     = 1;
 
 	for( int i = 1; i < argc; ++i )
 	{
@@ -1437,8 +1703,11 @@ int main( int argc, char** argv )
 			             "  --pipe            raw RGBA frames on stdin, raw RGBA frames on stdout\n"
 			             "  --film N          N frames of the card, raw RGBA frames on stdout\n"
 			             "  --script PATH     parameter cues for --pipe/--film: 'frame Name value'\n"
-			             "  --fps N           the clock for --pipe/--film (default 60)\n\n"
-			             "  --flat --isometry --lambert --shadow --monotone --state --negative --bench\n" );
+			             "  --fps N           the clock for --pipe/--film (default 60)\n"
+			             "  --repeat N        draw every frame N times at the same host time, as Resolume\n"
+			             "                    does for its preview, output and thumbnails (default 1)\n\n"
+			             "  --flat --isometry --lambert --shadow --monotone --state --clock --alpha --construct\n"
+			             "  --negative --bench\n" );
 			return 0;
 		}
 		else if( argument == "--out" && hasNext )
@@ -1451,6 +1720,8 @@ int main( int argc, char** argv )
 			frames = std::atoi( argv[ ++i ] );
 		else if( argument == "--beat" )
 			beat = true;
+		else if( argument == "--repeat" && hasNext )
+			repeat = std::max( 1, std::atoi( argv[ ++i ] ) );
 		else if( argument == "--list" )
 			mode = "list";
 		else if( argument == "--pipe" )
@@ -1470,7 +1741,7 @@ int main( int argc, char** argv )
 			height = std::atoi( argv[ ++i ] );
 		else if( argument == "--flat" || argument == "--isometry" || argument == "--lambert" || argument == "--shadow"
 		         || argument == "--monotone" || argument == "--negative" || argument == "--bench"
-		         || argument == "--state" )
+		         || argument == "--state" || argument == "--clock" || argument == "--alpha" || argument == "--construct" )
 			mode = argument.substr( 2 );
 		else if( argument == "--size" && hasNext )
 		{
@@ -1500,6 +1771,8 @@ int main( int argc, char** argv )
 	}
 	if( mode == "monotone" )
 		return runMonotone( Perturb {} );
+	if( mode == "construct" )
+		return runConstruct();
 
 	if( !cardPath.empty() )
 	{
@@ -1528,12 +1801,16 @@ int main( int argc, char** argv )
 		result = runShadow( none );
 	else if( mode == "state" )
 		result = runState( none );
+	else if( mode == "clock" )
+		result = runClock( none );
+	else if( mode == "alpha" )
+		result = runAlpha( none );
 	else if( mode == "negative" )
 		result = runNegative();
 	else if( mode == "bench" )
 		result = runBench();
 	else if( mode == "pipe" )
-		result = runPipe( width, height, scriptPath, filmFrames, beat, settings, fps );
+		result = runPipe( width, height, scriptPath, filmFrames, beat, settings, fps, repeat );
 	else
 	{
 		Rig rig;
@@ -1552,6 +1829,7 @@ int main( int argc, char** argv )
 			}
 			if( beat )
 				rig.feed = AudioFeed::Pulses;
+			rig.repeat = repeat;
 			if( !rig.Render( std::max( frames, 1 ) ) )
 				result = 1;
 			else if( writePng( outPath, width, height, rig.Output() ) )

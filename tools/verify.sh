@@ -309,7 +309,39 @@ step "Checks"
 "$BUILD/crtest" --shadow
 "$BUILD/crtest" --monotone
 
+# What a host needs of it, beyond the picture: its GL state back as it went in,
+# keyed clips faded by their alpha and nothing else, Resolume's millisecond
+# clock joined without a jump, and a constructor that does nothing slow.
 "$BUILD/crtest" --state
+"$BUILD/crtest" --alpha
+"$BUILD/crtest" --clock
+"$BUILD/crtest" --construct
+
+#---------------------------------------------------------------------------
+step "Repeat draws"
+#---------------------------------------------------------------------------
+# Resolume draws every instant two or more times -- the preview, the output,
+# thumbnails -- with SetTime repeating the same time. Drawn three times a frame,
+# the take must be the take drawn once, byte for byte: with Audio Scrunch on a
+# beat, the old analyser took each repeat as a whole release, so the output
+# heard the level pinned at full scale and no kick at all. Twelve draws is past
+# the eight a repeat run may last, where a stopped clock counts every draw
+# again -- with no time passed, which must move the envelope nowhere. Crumple
+# is low so the scrunch has room: at 0.85 it saturates and hides everything.
+repeat_dir="$( mktemp -d )"
+for n in 1 3 12; do
+	"$BUILD/crtest" --film 90 --size 320x180 --beat --set "Crumple=0.3" --set "Audio Scrunch=0.6" \
+		--repeat "$n" >"$repeat_dir/r$n.raw"
+done
+for n in 3 12; do
+	if ! cmp -s "$repeat_dir/r1.raw" "$repeat_dir/r$n.raw"; then
+		differ="$( cmp -l "$repeat_dir/r1.raw" "$repeat_dir/r$n.raw" | wc -l | tr -d ' ' )"
+		rm -rf "$repeat_dir"
+		fail "90 frames drawn $n times differ from drawn once in $differ bytes"
+	fi
+done
+rm -rf "$repeat_dir"
+echo "ok   90 frames on a beat: drawn 3 and 12 times a frame, byte for byte the take drawn once"
 
 #---------------------------------------------------------------------------
 step "Negative controls"
@@ -328,5 +360,21 @@ python3 tools/sweep.py --build "$(basename "$BUILD")"
 step "Cost"
 #---------------------------------------------------------------------------
 "$BUILD/crtest" --bench
+
+#---------------------------------------------------------------------------
+step "Arena presets"
+#---------------------------------------------------------------------------
+# Resolume's own preset menu. The
+# XML CMake compiles in is built from presets/arena.json by the fleet kit in
+# stoatworks-backend/resolume-presets. The kit lives outside this repo, so a
+# machine without the backend checkout skips that half.
+KIT="${ARENA_PRESETS_KIT:-$HOME/Projects/infrastructure/stoatworks-backend/resolume-presets/arena_presets.py}"
+if [[ ! -f "$KIT" ]]; then
+	printf '   skipped: no kit at %s -- presets/arena/**.xml is UNCHECKED\n' "$KIT"
+elif python3 "$KIT" build . --check >/dev/null 2>&1; then
+	echo "   presets/arena/**.xml agrees with presets/arena.json"
+else
+	fail "presets/arena/**.xml is stale: run $KIT build ."
+fi
 
 printf '\n\033[32mall green\033[0m\n'

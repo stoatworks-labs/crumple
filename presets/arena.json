@@ -1,0 +1,142 @@
+{
+  "SW Crumple": {
+    "kind": "effect",
+    "uid": "CR01",
+    "keep": [
+      "Audio",
+      "View",
+      "Mix",
+      "Seed",
+      "Detail",
+      "Opacity"
+    ],
+    "presets": [
+      {
+        "name": "Balled Up",
+        "params": {
+          "Crumple": 1,
+          "Flatten": 0.1,
+          "Scale": 0.4,
+          "Layers": "4",
+          "Relief": 0.5,
+          "Stretch": 0.5,
+          "Lamp Elevation": 0.45,
+          "Lamp Azimuth": 0.375,
+          "Ambient": 0.45,
+          "Shadows": 0.8,
+          "Sheen": 0.15,
+          "Wear": 0.6,
+          "Paper": 0.97,
+          "Paper_Green": 0.96,
+          "Paper_Blue": 0.93,
+          "Audio Scrunch": 0
+        }
+      },
+      {
+        "name": "Ironed Flat",
+        "params": {
+          "Crumple": 1,
+          "Flatten": 0.85,
+          "Scale": 0.55,
+          "Layers": "3",
+          "Relief": 0.35,
+          "Stretch": 0.5,
+          "Lamp Elevation": 0.5,
+          "Lamp Azimuth": 0.375,
+          "Ambient": 0.45,
+          "Shadows": 0.5,
+          "Sheen": 0.15,
+          "Wear": 0.8,
+          "Paper": 0.97,
+          "Paper_Green": 0.96,
+          "Paper_Blue": 0.93,
+          "Audio Scrunch": 0
+        }
+      },
+      {
+        "name": "Raking Light",
+        "params": {
+          "Crumple": 0.85,
+          "Flatten": 0.3,
+          "Scale": 0.55,
+          "Layers": "3",
+          "Relief": 0.3,
+          "Stretch": 0.5,
+          "Lamp Elevation": 0.15,
+          "Lamp Azimuth": 0.5,
+          "Ambient": 0.35,
+          "Shadows": 0.9,
+          "Sheen": 0.3,
+          "Wear": 0.3,
+          "Paper": 0.97,
+          "Paper_Green": 0.96,
+          "Paper_Blue": 0.93,
+          "Audio Scrunch": 0
+        }
+      },
+      {
+        "name": "Folded Map",
+        "params": {
+          "Crumple": 1,
+          "Flatten": 0.55,
+          "Scale": 0.9,
+          "Layers": "2",
+          "Relief": 0.3,
+          "Stretch": 0.5,
+          "Lamp Elevation": 0.55,
+          "Lamp Azimuth": 0.375,
+          "Ambient": 0.5,
+          "Shadows": 0.6,
+          "Sheen": 0.1,
+          "Wear": 0.5,
+          "Paper": 0.97,
+          "Paper_Green": 0.96,
+          "Paper_Blue": 0.93,
+          "Audio Scrunch": 0
+        }
+      },
+      {
+        "name": "Old Newsprint",
+        "params": {
+          "Crumple": 0.9,
+          "Flatten": 0.35,
+          "Scale": 0.45,
+          "Layers": "4",
+          "Relief": 0.35,
+          "Stretch": 0.5,
+          "Lamp Elevation": 0.41,
+          "Lamp Azimuth": 0.375,
+          "Ambient": 0.45,
+          "Shadows": 0.7,
+          "Sheen": 0,
+          "Wear": 0.9,
+          "Paper": 0.86,
+          "Paper_Green": 0.8,
+          "Paper_Blue": 0.64,
+          "Audio Scrunch": 0
+        }
+      },
+      {
+        "name": "Scrunch to the Beat",
+        "params": {
+          "Crumple": 0.35,
+          "Flatten": 0.2,
+          "Scale": 0.5,
+          "Layers": "3",
+          "Relief": 0.45,
+          "Stretch": 0.5,
+          "Lamp Elevation": 0.41,
+          "Lamp Azimuth": 0.375,
+          "Ambient": 0.4,
+          "Shadows": 0.8,
+          "Sheen": 0.25,
+          "Wear": 0.4,
+          "Paper": 0.97,
+          "Paper_Green": 0.96,
+          "Paper_Blue": 0.93,
+          "Audio Scrunch": 0.6
+        }
+      }
+    ]
+  }
+}

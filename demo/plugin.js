@@ -342,6 +342,17 @@ void main()
 	vec3 colour = print.rgb * lit + vec3( gloss ) * print.a;
 	//The crease marks show the paper's own colour through the ink.
 	colour = mix( colour, Paper * lit * print.a, clamp( Wear * sheet.w, 0.0, 1.0 ) );
+	//Premultiplied, lit: a facet facing the lamp or a sheen highlight takes
+	//a colour past its alpha (and the sheen, relative to the flat sheet's,
+	//a little below 0 on dark ink). A host storing 8 bits clamps an opaque
+	//pixel to 0..1 but a half-transparent one to 0..1 too, not to 0..alpha,
+	//so a keyed clip's soft edges came out brighter than the opaque picture
+	//faded -- and no longer a valid premultiplied pixel. Held to 0..alpha, a
+	//see-through pixel is the opaque one as stored, times its alpha. An
+	//opaque pixel is left alone, so a float host still gets its highlights
+	//past white.
+	if( print.a < 1.0 )
+		colour = clamp( colour, vec3( 0.0 ), vec3( print.a ) );
 
 	vec4 result = vec4( colour, print.a );
 	if( View == 1 )

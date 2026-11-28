@@ -8,11 +8,23 @@ namespace crumple::audio
 namespace
 {
 /// A one-pole coefficient for a time constant, given the frame length. Returns
-/// 1 -- snap straight to the target -- for a time constant of zero.
+/// 1 -- snap straight to the target -- for a time constant of zero, and 0 --
+/// stay exactly where it is -- when no time has passed.
+///
+/// It used to return 1 for dt == 0 as well, and that is a whole release in a
+/// frame that took no time. Resolume draws every instant two or more times
+/// (preview, output, thumbnails) with SetTime repeating, so every draw after
+/// the first arrived with dt == 0: the kick was wiped to nothing before the
+/// output was drawn, the normalising peak fell to the level so any sound read
+/// as full scale, and the onset bar fell to its floor. The one frame that may
+/// snap is the very first, and Update() says so itself. (Rosette's fix, to
+/// the same analyser.)
 float coefficient( float dt, float tau )
 {
-	if( tau <= 1e-4f || dt <= 0.0f )
+	if( tau <= 1e-4f )
 		return 1.0f;
+	if( dt <= 0.0f )
+		return 0.0f;
 
 	return 1.0f - std::exp( -dt / tau );
 }
@@ -55,11 +67,15 @@ void Analyser::Update( const float* bins, int count, float dt, const Settings& s
 {
 	const int n = std::clamp( count, 0, kBins );
 
-	const float attack   = coefficient( dt, std::max( 0.0f, settings.attackSeconds ) );
-	const float release  = coefficient( dt, std::max( 0.0f, settings.releaseSeconds ) );
-	const float peakFall = coefficient( dt, kPeakTau );
-	const float fluxFall = coefficient( dt, 1.0f );
-	const float holdFall = coefficient( dt, std::max( 0.0f, settings.holdSeconds ) );
+	//The first frame after a start or a Reset() has nothing to filter from,
+	//so it snaps to what it hears -- the one frame that may, whatever dt is.
+	//Every other frame moves by the time that has actually passed, and a
+	//frame in which none has moves nothing (see coefficient()).
+	const float attack   = primed ? coefficient( dt, std::max( 0.0f, settings.attackSeconds ) ) : 1.0f;
+	const float release  = primed ? coefficient( dt, std::max( 0.0f, settings.releaseSeconds ) ) : 1.0f;
+	const float peakFall = primed ? coefficient( dt, kPeakTau ) : 1.0f;
+	const float fluxFall = primed ? coefficient( dt, 1.0f ) : 1.0f;
+	const float holdFall = primed ? coefficient( dt, std::max( 0.0f, settings.holdSeconds ) ) : 1.0f;
 
 	float sum      = 0.0f;
 	float riseSum  = 0.0f;
@@ -98,9 +114,9 @@ void Analyser::Update( const float* bins, int count, float dt, const Settings& s
 	//
 	// On the very first frame there is no previous frame. `binPrevious` is a
 	// buffer of zeroes, so every bin reads as having risen from silence and
-	// the flux comes out enormous -- and because `dt` is zero on that frame
-	// every one-pole below snaps rather than filters, so `fluxMean` takes
-	// that whole number as its adaptive floor. The bar is then several times
+	// the flux comes out enormous -- and because every one-pole snaps on
+	// that frame rather than filters, `fluxMean` takes that whole number as
+	// its adaptive floor. The bar is then several times
 	// any real onset and decays with a one-second time constant, which
 	// leaves the detector DEAF for about a second and a half.
 	//

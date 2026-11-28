@@ -1,5 +1,7 @@
 #include "Crumple.h"
 
+#include "ArenaPresets.h"
+
 #include "Diag.h"
 #include "GLState.h"
 
@@ -44,6 +46,14 @@ struct SheetVertex
 
 constexpr int kClockVotes       = 4;
 constexpr double kMaxFrameDelta = 0.25;
+
+/// A draw whose host time moved by less than this is a repeat of the last
+/// instant -- Resolume draws each one two or more times, for the preview, the
+/// output and thumbnails -- and is not a frame. More than kMaxRepeats of them
+/// in a row is not a repeat but a stopped clock, and every draw counts again.
+/// The fleet's numbers.
+constexpr double kRepeatSeconds = 0.0005;
+constexpr int kMaxRepeats       = 8;
 
 double wallSeconds()
 {
@@ -101,6 +111,18 @@ static_assert( PT_COUNT - PT_ABOUT_TEXT == stoatworks::about::kParamCount,
                "add or remove a PT_ABOUT_BUTTON_n to match" );
 
 //---------------------------------------------------------------------------
+namespace
+{
+// The preset installer logs once, from the first constructor in Resolume, which
+// can come before InitGL has opened the log: open it here (idempotent, and
+// mkdir(2) rather than a shell) rather than lose the line.
+void presetLog( const std::string& message )
+{
+	crumple::diag::init();
+	crumple::diag::info( message );
+}
+} // namespace
+
 CrumplePlugin::CrumplePlugin()
 {
 	SetMinInputs( 1 );
@@ -187,11 +209,18 @@ CrumplePlugin::CrumplePlugin()
 	}
 	for( unsigned int id = PT_ABOUT_TEXT; id < PT_COUNT; ++id )
 		SetParamGroup( id, "About" );
+
+	// Resolume's own preset menu: write the bundled presets into its preset
+	// folder before Arena reads it. Once per process; nothing outside Resolume.
+	stoatworks::arena_presets::installBundled( &presetLog );
 }
 
 //---------------------------------------------------------------------------
 FFResult CrumplePlugin::InitGL( const FFGLViewportStruct* vp )
 {
+	//Compiling, the quad and the sheet's vertex array bind a program, a
+	//vertex array and a buffer: the host gets its own back here too.
+	ScopedGLState restore;
 	diag::init();
 	diag::info( std::string( "GL vendor=" ) + glStringOrUnknown( GL_VENDOR ) + " renderer="
 	            + glStringOrUnknown( GL_RENDERER ) + " version=" + glStringOrUnknown( GL_VERSION ) );
@@ -343,7 +372,9 @@ void CrumplePlugin::UpdateClock()
 	const double wallNow = wallSeconds();
 	if( wallStart < 0.0 )
 		wallStart = wallNow;
-	const double raw = hostTime;
+	const double raw         = hostTime;
+	const double previousRaw = lastRawTime;
+	const bool undecided     = clockScale == 0.0;
 
 	//Rosette's vote on whether the host's clock is in seconds or milliseconds.
 	if( clockScale == 0.0 && raw >= 0.0 && lastRawTime >= 0.0 && lastWallTime >= 0.0 )
@@ -365,6 +396,14 @@ void CrumplePlugin::UpdateClock()
 		lastRawTime = raw;
 	lastWallTime = wallNow;
 	now          = ( raw >= 0.0 && clockScale != 0.0 ) ? raw * clockScale : wallNow - wallStart;
+
+	//The frame the unit is decided, `now` leaves the wall clock (time since
+	//the first frame) for the host's (Resolume's is about 1e5 s on a Mac), and
+	//the step between the two is the gap between two clocks, not a frame: the
+	//0.25 s clamp turned it into a quarter of a second of release in one
+	//frame. That frame's step is the host's own, on the scale just decided.
+	if( undecided && clockScale != 0.0 && raw >= 0.0 && previousRaw >= 0.0 && lastNow >= 0.0 )
+		lastNow = now - ( raw - previousRaw ) * clockScale;
 }
 
 //---------------------------------------------------------------------------
@@ -421,11 +460,42 @@ FFResult CrumplePlugin::ProcessOpenGL( ProcessOpenGLStruct* pgl )
 
 	//-------------------------------------------------------------------
 	// Audio: the level adds to Crumple, and a kick adds more.
+	//
+	// Repeat draws. Resolume draws every instant two or more times -- the
+	// preview, the output, thumbnails -- with SetTime repeating the same time.
+	// Such a draw is made from the envelope the last counted draw left, with
+	// whatever the controls say now, so every view of one instant is the same
+	// picture, and a still sheet is not rebuilt because the second view heard
+	// a different envelope. Nothing advances on it: not the analyser, not the
+	// clock-unit vote. lastDrawRaw does not move on a repeat, so a run of tiny
+	// steps cannot creep forward into looking like a frame; more than
+	// kMaxRepeats in a row is a clock that has stopped, and every draw counts
+	// again (with no time passed, which moves the envelope nowhere).
+	//
+	// The step is in seconds once the unit is known and in raw host units
+	// before. A real frame at 60 fps is 0.0167 s or 16.7 ms and a repeat is
+	// exactly 0 in both, so an undecided unit cannot fool it. A host that never
+	// calls SetTime never repeats.
 	//-------------------------------------------------------------------
-	UpdateClock();
-	const double dt = lastNow >= 0.0 ? std::clamp( now - lastNow, 0.0, kMaxFrameDelta ) : 0.0;
-	lastNow         = now;
+	bool repeated = false;
+	if( hostTime >= 0.0 && lastDrawRaw >= 0.0 )
 	{
+		const double scale = clockScale != 0.0 ? clockScale : 1.0;
+		const double moved = ( hostTime - lastDrawRaw ) * scale;
+		if( moved >= 0.0 && moved < kRepeatSeconds )
+			repeated = ++repeatRun <= kMaxRepeats;
+		else
+			repeatRun = 0;
+	}
+	if( !repeated )
+	{
+		if( hostTime >= 0.0 )
+			lastDrawRaw = hostTime;
+		UpdateClock();
+		const double dt = lastNow >= 0.0 ? std::clamp( now - lastNow, 0.0, kMaxFrameDelta ) : 0.0;
+		lastNow         = now;
+		lastStep        = dt;
+
 		float bins[ audio::kBins ] = {};
 		int binCount              = 0;
 		if( const ParamInfo* info = FindParamInfo( PT_AUDIO ) )
@@ -699,7 +769,8 @@ void CrumplePlugin::SetSheetForTest( const std::vector< Facet >& facets )
 
 void CrumplePlugin::SetClockScaleForTest( double scale )
 {
-	clockScale = scale;
+	clockScale   = scale;
+	secondsVotes = millisVotes = 0;
 }
 
 FFResult CrumplePlugin::SetTime( double time )

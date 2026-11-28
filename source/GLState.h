@@ -21,6 +21,11 @@ namespace crumple
 */
 struct SavedGLState
 {
+	/// The texture units the plugin binds: the composite reads three. Each
+	/// one's host binding is put back -- not cleared to 0, which is all the
+	/// `ffglex::Scoped*` bindings know how to do on the way out.
+	static constexpr int kUnits = 3;
+
 	GLint viewport[ 4 ];
 	GLboolean blend;
 	GLint blendSrcRGB;
@@ -33,7 +38,10 @@ struct SavedGLState
 	GLboolean cullFace;
 	GLboolean scissorTest;
 	GLint vertexArray;
+	GLint arrayBuffer;
+	GLint program;
 	GLint activeTexture;
+	GLint texture[ kUnits ];
 
 	void Capture()
 	{
@@ -58,7 +66,20 @@ struct SavedGLState
 		glGetIntegerv( GL_BLEND_DST_ALPHA, &blendDstAlpha );
 		programPointSize = glIsEnabled( GL_PROGRAM_POINT_SIZE );
 		glGetIntegerv( GL_VERTEX_ARRAY_BINDING, &vertexArray );
+		//Not part of a vertex array's state: binding the sheet's buffer to
+		//fill it replaces the host's.
+		glGetIntegerv( GL_ARRAY_BUFFER_BINDING, &arrayBuffer );
+		glGetIntegerv( GL_CURRENT_PROGRAM, &program );
 		glGetIntegerv( GL_ACTIVE_TEXTURE, &activeTexture );
+		for( int unit = 0; unit < kUnits; ++unit )
+		{
+			glActiveTexture( static_cast< GLenum >( GL_TEXTURE0 + unit ) );
+			glGetIntegerv( GL_TEXTURE_BINDING_2D, &texture[ unit ] );
+		}
+		//Our passes work on unit 0 whatever the host left active: a buffer
+		//allocated or mipmapped binds on the ACTIVE unit and clears it on the
+		//way out, and on the host's unit 3 that would be the host's texture.
+		glActiveTexture( GL_TEXTURE0 );
 	}
 
 	void Restore() const
@@ -80,9 +101,17 @@ struct SavedGLState
 			glEnable( GL_PROGRAM_POINT_SIZE );
 		else
 			glDisable( GL_PROGRAM_POINT_SIZE );
-		//Put back the host's, not 0: a host that keeps a vertex array bound
-		//across plugin calls would otherwise find it gone.
+		//Put back the host's, not 0: a host that keeps a vertex array, a
+		//buffer, a program or a texture bound across plugin calls would
+		//otherwise find it gone.
 		glBindVertexArray( static_cast< GLuint >( vertexArray ) );
+		glBindBuffer( GL_ARRAY_BUFFER, static_cast< GLuint >( arrayBuffer ) );
+		glUseProgram( static_cast< GLuint >( program ) );
+		for( int unit = kUnits - 1; unit >= 0; --unit )
+		{
+			glActiveTexture( static_cast< GLenum >( GL_TEXTURE0 + unit ) );
+			glBindTexture( GL_TEXTURE_2D, static_cast< GLuint >( texture[ unit ] ) );
+		}
 		glActiveTexture( static_cast< GLenum >( activeTexture ) );
 	}
 };
@@ -109,6 +138,8 @@ struct ScopedGLState
 };
 
 /// Unbind texture units 1 .. count-1 by hand, leaving unit 0 active.
+/// (ScopedGLState then puts the host's own bindings back on every unit the
+/// plugin uses; this keeps the plugin's textures out of the gap between.)
 ///
 /// Call it after the draw, inside the scope of a pass that binds THREE or
 /// more units. Every `ffglex::Scoped2DTextureBinding` clears to 0 on exit on
