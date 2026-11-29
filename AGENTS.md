@@ -5,7 +5,7 @@ Allan's request ("scrunched paper and other similar effects"), in the same
 session as millpond. The spec is `~/Projects/resolume/specs/SPEC-crumple.md`.
 v0.1.1 adds six Arena-native presets and the fixes under "Five more, found
 for v0.1.1" below. On macOS, Resolume has only checked the presets; v0.1.1 on
-Windows: WINDOWS_PENDING.
+Windows: this release's build passed the same gate (Arena 7.27.1, software rendering): all 26 controls as declared, 20 shown moving the picture, the two audio controls skipped, and all 6 presets listed and recalled exactly.
 
 ## The one idea
 
@@ -241,7 +241,7 @@ Assumed or not done:
   clock, alpha and GL-state fixes are proven by the harness, not in Resolume;
   no one has watched Audio Scrunch follow music in Arena;
 - v0.1.0 was loaded into Resolume on Windows, in win-lab's Arena 7.27.1 on
-  llvmpipe (no GPU). v0.1.1 on Windows: WINDOWS_PENDING;
+  llvmpipe (no GPU). v0.1.1 on Windows: this release's build passed the same gate (Arena 7.27.1, software rendering): all 26 controls as declared, 20 shown moving the picture, the two audio controls skipped, and all 6 presets listed and recalled exactly;
 - float blending of RGBA32F (used by the sheet draw) worked there, and is
   standard on DX11-class GPUs, but is untested on a real Windows GPU;
 - Resolume's FFT bins are as rosette assumed them;

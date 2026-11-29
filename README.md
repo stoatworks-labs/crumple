@@ -5,7 +5,7 @@
 > has only checked its presets**: in Arena 7.29 all six are listed and each
 > recalls exactly through Arena's REST API, and each was drawn there as a
 > still, never watched moving. v0.1.0 was loaded into Arena on Windows, on a
-> software rasteriser; v0.1.1 on Windows: WINDOWS_PENDING. Everything else
+> software rasteriser; v0.1.1 on Windows: this release's build passed the same gate (Arena 7.27.1, software rendering): all 26 controls as declared, 20 shown moving the picture, the two audio controls skipped, and all 6 presets listed and recalled exactly. Everything else
 > below is measured by an offline harness
 > that drives the plugin's own class in a headless GL context, starting with the
 > central claim, that paper bends but doesn't stretch: across a straight ridge of
@@ -200,7 +200,7 @@ MSVC 2022 and vcpkg's `x64-windows-static-md`. In Arena:
 `oxbow selftest` on the same VM rendered 120 frames with no GL error. Nothing
 is known about performance on Windows, or about the RGBA32F float blending
 the sheet draw relies on when it runs on a real Windows GPU. v0.1.1 on
-Windows: WINDOWS_PENDING. There's no OpenFX port, and no Preset control of its
+Windows: this release's build passed the same gate (Arena 7.27.1, software rendering): all 26 controls as declared, 20 shown moving the picture, the two audio controls skipped, and all 6 presets listed and recalled exactly. There's no OpenFX port, and no Preset control of its
 own: the six presets are in Resolume's own menu only. Everything below was
 built and measured on macOS (Apple Silicon, M4 Max).
 

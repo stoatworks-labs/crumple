@@ -115,7 +115,7 @@ tracking.
   preset listed and recalled exactly through REST (`arena_presets.py check`),
   and drawn as stills, not checked moving. v0.1.0 was loaded in Resolume Arena
   7.27.1 on Windows, on llvmpipe in win-lab (no GPU). v0.1.1 on Windows:
-  WINDOWS_PENDING. See the README's Status. No OFX, and no Preset control (the
+  this release's build passed the same gate (Arena 7.27.1, software rendering): all 26 controls as declared, 20 shown moving the picture, the two audio controls skipped, and all 6 presets listed and recalled exactly. See the README's Status. No OFX, and no Preset control (the
   presets are Arena-only).
 - If Resolume's extra draws (thumbnails) come at another size, the
   picture-sized buffers reallocate and the sheet rebuilds every draw. Nothing
