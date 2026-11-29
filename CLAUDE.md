@@ -18,12 +18,50 @@ tracking.
 - Film: `./build/crtest --film 600 --size 1280x720 --script docs/demo.cues | ffmpeg -f rawvideo -pix_fmt rgba -s 1280x720 -r 60 -i - out.mp4`
 
 ## Verify
-- Everything: `tools/verify.sh` (~15 s)
+- Everything: `tools/verify.sh` (~20 s): the checks, a "Repeat draws" step, the
+  negative controls, the sweep, the bench and the Arena presets
 - `--flat` (identity at Crumple 0), `--isometry` (½s² pull across a ridge, all
   Details, and the composite reads x − u), `--lambert`, `--shadow` (H/tan e),
   `--monotone` (the sheet only rises; the facets tile the frame), `--negative`
-  (5 wrong models, all must fail), `--bench` (still and moving).
+  (8 wrong models, all must fail), `--bench` (still and moving).
+- `--state`: a dirtied host context (its own vertex array, array buffer,
+  program, textures on units 0-3 with unit 3 active, blending, scissor, clear
+  colour, odd pixel alignments) comes back as it went in, over three frames.
+- `--alpha`: the card at alpha ½ is exactly half the opaque output as an
+  8-bit host stores it. `--clock`: Resolume's millisecond clock, drawn three
+  times a frame, is joined in the host's step (0.0167 s, not 0.25).
+  `--construct`: the first constructor under 2 ms and no disk; the log folder
+  made at InitGL through a path with a quote in it.
+- `--repeat N` draws every frame N times at one host time. verify.sh holds a
+  90-frame take on a `--beat`, Crumple 0.3 and Audio Scrunch 0.6, drawn 3 and
+  12 times a frame, to the take drawn once, byte for byte (12 is past
+  `kMaxRepeats`, the stopped-clock path).
 - `python3 tools/sweep.py`: 20 live; Audio Scrunch needs `--beat`.
+- The Arena presets' XML is current: verify.sh's "Arena presets" step, which
+  runs `arena_presets.py build . --check` (kit path overridable with
+  `ARENA_PRESETS_KIT`; skipped loudly without the backend checkout).
+
+## Arena presets
+- Six, Arena-only (no Preset control): Balled Up, Ironed Flat, Raking Light,
+  Folded Map, Old Newsprint, Scrunch to the Beat. An effect:
+  `presets/arena/Video Effects/SW Crumple/`. Ledger key `CR01`.
+- `presets/arena.json` is **edited by hand**: values as Arena's REST API shows
+  them (sliders 0..1, Layers by option name, so `"3"`). Each sets every look
+  control, Audio Scrunch included (0 but in Scrunch to the Beat). `keep` =
+  Audio, View, Mix, Seed, Detail, Opacity.
+- Scrunch to the Beat keeps Crumple at 0.35: Crumple plus the scrunch is
+  clamped to 1, so Crumple has to stay at 0.4 or under or the scrunch
+  saturates.
+- Then `python3 ~/Projects/infrastructure/stoatworks-backend/resolume-presets/arena_presets.py build <worktree>`
+  writes `presets/arena/**.xml`. Commit the XML: the build only embeds it
+  (`cmake/ArenaPresets.cmake`). verify.sh's "Arena presets" step fails if
+  it's stale.
+- `presets/arena-schema.json` is `arena_presets.py harvest`, against a running
+  Arena; redo it when a control changes. `check` and `shots` need Arena
+  restarted on the new build (it reads the preset folder once, at startup).
+- `source/ArenaPresets.{h,cpp}` and `cmake/ArenaPresets.cmake` are vendored by
+  the kit's `sync.sh`; edit the master. The constructor calls
+  `installBundled`, which writes only inside Arena/Avenue, once per process.
 
 ## Notes
 - **The sheet is a sum of piecewise-planar layers.** Each layer is a Delaunay
@@ -43,6 +81,25 @@ tracking.
   the `dirty` test in `ProcessOpenGL`.
 - **Shadow steps** come from `ShadowSteps()`, which the harness also uses for
   its tolerance.
+- **Repeat draws:** Resolume draws every instant two or more times (preview,
+  output, thumbnails). A draw whose host time moved less than
+  `kRepeatSeconds` (0.0005 s) reuses the last envelope and moves neither the
+  analyser nor the clock-unit vote; more than `kMaxRepeats` (8) in a row is a
+  stopped clock, and every draw counts again. `Audio.cpp`: a draw with no time
+  passed moves the envelope nowhere (it used to apply a whole release).
+- **The clock change-over** (wall clock to Resolume's milliseconds, once the
+  unit is voted) takes the host's own step, not the gap between the clocks,
+  which the 0.25 s clamp turned into a quarter-second release.
+- **`SavedGLState` (`GLState.h`)** puts back the host's array buffer, program
+  and textures on units 0-2 rather than clearing them, and the passes work on
+  unit 0 whatever unit the host left active. `InitGL` restores state too.
+- **Keyed clips:** below alpha 1 the composite holds colour to 0..alpha, so an
+  8-bit host never sees a soft edge brighter than its alpha. Opaque pixels are
+  left alone on purpose: a float host still gets highlights past white, and
+  `--lambert` and `--isometry` rely on it.
+- **The log folder is made with mkdir(2)** at InitGL, a part at a time, never
+  a shell: a quote in the path broke `mkdir -p '…'` and no log was written.
+  The constructor does nothing slow but `installBundled`.
 - `flat` is a GLSL reserved word and `round` a built-in: the first draft used
   both. `verify.sh` greps for the reserved ones.
 - All host parameters are 0..1 and mapped in `Controls.cpp`; option parameters
@@ -54,8 +111,15 @@ tracking.
   tables in stoatworks-backend and on the website.
 
 ## Not done yet
-- Loaded in Resolume Arena 7.27.1 on Windows only, on llvmpipe in win-lab (no
-  GPU); never in Arena on macOS. See the README's Status. No OFX or presets.
+- On macOS, Resolume has only checked the presets: v0.1.1 in Arena 7.29, every
+  preset listed and recalled exactly through REST (`arena_presets.py check`),
+  and drawn as stills, not checked moving. v0.1.0 was loaded in Resolume Arena
+  7.27.1 on Windows, on llvmpipe in win-lab (no GPU). v0.1.1 on Windows:
+  WINDOWS_PENDING. See the README's Status. No OFX, and no Preset control (the
+  presets are Arena-only).
+- If Resolume's extra draws (thumbnails) come at another size, the
+  picture-sized buffers reallocate and the sheet rebuilds every draw. Nothing
+  in the fleet says either way.
 - `StoatworksAbout.h` is generated by `sync-about.py` in stoatworks-backend;
   `ATTRIBUTIONS.md` is still a provisional hand copy (see its note).
 

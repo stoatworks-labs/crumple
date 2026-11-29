@@ -3,6 +3,9 @@
 The why behind the code. It was built on 2026-09-23 as the stretch goal of
 Allan's request ("scrunched paper and other similar effects"), in the same
 session as millpond. The spec is `~/Projects/resolume/specs/SPEC-crumple.md`.
+v0.1.1 adds six Arena-native presets and the fixes under "Five more, found
+for v0.1.1" below. On macOS, Resolume has only checked the presets; v0.1.1 on
+Windows: WINDOWS_PENDING.
 
 ## The one idea
 
@@ -125,6 +128,56 @@ must pull the print in along y.
 the print from x − u needs every other term to be the identity, and Lambert is
 not: Ambient 1 makes it so.
 
+**Five more, found for v0.1.1 against what Resolume actually does.**
+
+- **Resolume draws every instant two or more times** (preview, output,
+  thumbnails), with SetTime repeating the same time. The analyser took each
+  repeat as a whole release, so under any sound the level sat pinned at full
+  scale, the kick never registered, and a kick that did flash showed in only
+  one of preview or output. Now a draw whose host time moved less than
+  `kRepeatSeconds` (0.0005 s) reuses the last envelope and moves neither the
+  analyser nor the clock-unit vote, and `Audio.cpp` moves nothing on a draw
+  with no time passed (only the very first frame snaps). More than
+  `kMaxRepeats` (8) in a row is a stopped clock, and every draw counts again.
+  This is rosette's fix to the same analyser.
+- **An audio comparison at the defaults is blind.** Crumple plus the scrunch
+  is clamped to 1, and at the default Crumple of 0.85 Audio Scrunch saturates.
+  verify.sh's "Repeat draws" step runs at Crumple 0.3 and Audio Scrunch 0.6
+  for that reason, and Scrunch to the Beat keeps Crumple at 0.35.
+- **The clock change-over jumped a quarter of a second.** Until the plugin has
+  voted that the host clock is milliseconds it runs on the wall clock, and the
+  frame where it changed over took the gap between the two clocks, which the
+  0.25 s clamp turned into a quarter-second release. That frame now takes the
+  host's own step. `--clock` shows it, at a host clock of 1e8 ms.
+- **The scoped bindings clear to 0, not to the host's.** `ffglex::Scoped*`
+  put 0 back on the way out, so the host lost its program, its array buffer
+  and its textures on units 0-2. And allocating a buffer binds on the ACTIVE
+  unit, so a host that left another unit active had its texture there
+  cleared. `SavedGLState` now captures and restores all of it, the passes
+  work on unit 0 whatever the host left active, and `InitGL` restores state
+  too. The old `--state` missed this because its host bound no program and no
+  textures of its own; the new one does, on units 0-3 with unit 3 active.
+- **A keyed clip's soft edges glowed.** An effect works premultiplied, and the
+  lamp multiplies, which is right in float. But an 8-bit host clamps an opaque
+  pixel at 1 and a half-transparent one at 1 too, not at its alpha, so a lit
+  facet or a sheen highlight left a soft edge brighter than the clip and no
+  longer a valid premultiplied pixel. Below alpha 1 the composite now holds
+  colour to 0..alpha. **Opaque pixels are left alone on purpose**: a float
+  host still gets highlights past white, and `--lambert` and `--isometry` read
+  them. The sheen term goes slightly negative (about −0.005) on dark ink in
+  opaque float output; that was left alone.
+
+The log folder was made with a shell `mkdir -p '…'` at InitGL. A quote
+anywhere in the path ended the quoted argument, so the command was a syntax
+error and no log was ever written. It is mkdir(2) now, a part at a time. The
+constructor was already fine, about 20 µs and no disk, and `--construct`
+holds it there; `installBundled` (the presets) is the one thing it does that
+touches the disk, and only inside Arena or Avenue.
+
+**Not tested: thumbnails at another size.** If Resolume's extra draws come at
+a different size from the output, the picture-sized buffers reallocate and
+the sheet rebuilds on every draw. Nothing in the fleet says either way.
+
 ## Every numeric check, and where its tolerance comes from
 
 | check | bound | why |
@@ -136,13 +189,21 @@ not: Ambient 1 makes it so.
 | `--lambert` | 1e-5 | the formula; measured 1e-7 |
 | `--shadow` | s·step/(2 tan e) + 1.5 px | a peak can fall between two march samples |
 | `--monotone` | exact | integer hashing, and smoothstep arrivals |
-| `--state` | exact | every piece of GL state a host could care about, after three frames |
+| `--state` | exact | every piece of GL state a host could care about, after three frames, from a host context dirtied with its own program, buffers and textures |
+| `--alpha` | exact | the card at alpha ½ is half the opaque output as an 8-bit host stores it, every channel; v0.1.0 had 31,569 pixels over their alpha |
+| `--clock` | the changeover step to 1e-6 s; any frame under 0.1 s | the unit voted as milliseconds, then the changeover frame takes exactly the host's step, 1/60 s. Before the vote the step is the wall clock's, and the first frame builds the sheet, so a frame or two of real time is honest. The bug was 0.25 s |
+| `--construct` | 2000 µs | the first constructor, with no disk; measured about 20 µs. Through a path with a quote in it, the log must read `initialised` after InitGL |
+| repeat draws | byte for byte | verify.sh: 90 frames on a beat drawn 3 and 12 times a frame against drawn once; v0.1.0 differed in 89 of 90 frames |
 
-Each has a negative control: one 8-bit step brighter, 5% more pull, the lamp
-one degree higher, 15% longer shadows, the next seed's sheet, and a sheet
-expected to flatten as it crumples. All six fail as they must. `--monotone`'s
-frame-coverage line and `--state` have none. `--state` was instead shown to
-fail with the unit-1 fix removed, in millpond, which shares it.
+Each numeric check has a negative control: one 8-bit step brighter, 5% more
+pull, the lamp one degree higher, 15% longer shadows, the next seed's sheet, a
+sheet expected to flatten as it crumples, the see-through output expected one
+8-bit code value brighter, and the changeover expected to step two frames.
+All eight fail as they must. `--monotone`'s frame-coverage line, `--state`,
+`--construct` and the repeat draws have none. `--state` was instead shown to
+fail with the unit-1 fix removed, in millpond, which shares it; the v0.1.1
+checks were each run against the old code (the old `Audio.cpp` under the new
+guard, drawn 12 times, still differed), and failed.
 
 ## Decisions taken without asking
 
@@ -169,10 +230,18 @@ Verified on this Mac (M4 Max, macOS 26.4.1):
 - `oxbow probe` reads `SW Crumple` / `CR01` / effect, and `oxbow selftest`
   passes.
 
+Added for v0.1.1, on macOS: the plugin loaded in Arena 7.29, and every one of
+the six Arena presets is listed under SW Crumple and recalls exactly through
+the REST API (`arena_presets.py check`). Each was drawn there as a still
+(`arena_presets.py shots`); none was checked moving.
+
 Assumed or not done:
 
-- loaded into Resolume only on Windows, in win-lab's Arena 7.27.1 on llvmpipe
-  (no GPU), and never in Arena on macOS;
+- ☠️ **On macOS, Resolume has only checked the presets.** The repeat-draw,
+  clock, alpha and GL-state fixes are proven by the harness, not in Resolume;
+  no one has watched Audio Scrunch follow music in Arena;
+- v0.1.0 was loaded into Resolume on Windows, in win-lab's Arena 7.27.1 on
+  llvmpipe (no GPU). v0.1.1 on Windows: WINDOWS_PENDING;
 - float blending of RGBA32F (used by the sheet draw) worked there, and is
   standard on DX11-class GPUs, but is untested on a real Windows GPU;
 - Resolume's FFT bins are as rosette assumed them;
@@ -235,3 +304,52 @@ against `source/Sheet.cpp` and `source/Controls.cpp`.
 - **The default clip is the geometry card**: straight lines are what show the
   print being pulled in at a crease.
 - **The About block is absent**; its links are in the page header.
+- **The six Arena presets are not on the page.** They are Resolume's menu,
+  not a control. v0.1.1's keyed-edge clamp is in `kCompositeShader`, so it
+  was copied across with the rest, and `check_shaders.py` passes.
+
+## Arena-native presets
+
+Six presets in Resolume's own preset menu, written by the fleet kit
+(`~/Projects/infrastructure/stoatworks-backend/resolume-presets/`): Balled
+Up, Ironed Flat, Raking Light, Folded Map, Old Newsprint, Scrunch to the
+Beat. There is no Preset control, so all six are Arena-only. No control is
+shown or hidden by another.
+
+- **`presets/arena.json` is written by hand.** Values as Arena's REST API
+  shows them: sliders 0..1 in host units (Lamp Elevation 0.15 is about 18°,
+  Lamp Azimuth 0.5 is the left), Layers by option name (`"3"`), Paper as its
+  three channels. Every preset sets every look control, Audio Scrunch
+  included (0 but in Scrunch to the Beat), so picking one never leaves the
+  last one's audio drive on.
+- **`keep` is Audio, View, Mix, Seed, Detail and Opacity.** Audio is
+  host-filled routing; View is a diagnostic; Mix and Opacity are
+  performance; Seed is which sheet the operator picked, and every seed looks
+  as good; Detail is the stretch solve's cost and barely changes the look.
+  The About block and the three link buttons are never carried.
+- **Scrunch to the Beat keeps Crumple at 0.35.** Crumple plus the scrunch is
+  clamped to 1: at 0.4 or more the scrunch saturates and the beat is gone.
+  It needs audio reaching Resolume's FFT; with none it is a lightly crumpled
+  sheet.
+- **Old Newsprint's yellow shows only along the creases**, because Paper is
+  the colour Wear shows, not the sheet's.
+- **A preset that changes Scale or Layers re-triangulates once**: a
+  one-frame hitch of a few milliseconds.
+- **The workflow:** edit `presets/arena.json`, then
+  `python3 ~/Projects/infrastructure/stoatworks-backend/resolume-presets/arena_presets.py build <worktree>`
+  writes `presets/arena/Video Effects/SW Crumple/*.xml`. Commit the XML:
+  `cmake/ArenaPresets.cmake` (`arena_presets_embed`) only compiles it in.
+  verify.sh's "Arena presets" step runs `build . --check` and fails if the
+  XML is stale; it skips loudly when the kit is missing (`ARENA_PRESETS_KIT`
+  overrides the path).
+- **Against a running Arena:** `harvest` rewrites `presets/arena-schema.json`
+  (redo it when a control changes); `check` and `shots` need Arena restarted
+  on the new build, because it reads the preset folder once, at startup.
+- **The install:** the constructor calls `installBundled` once per process,
+  and it writes only inside Arena or Avenue. The ledger is keyed `CR01`. It
+  only replaces a preset it wrote and the user hasn't edited, and never
+  deletes one, so a renamed or dropped preset stays on users' disks.
+  `STOATWORKS_ARENA_PRESETS=off` stops it.
+- **Names are file names.** Arena drops commas, and the kit refuses them.
+- `source/ArenaPresets.{h,cpp}` and `cmake/ArenaPresets.cmake` are vendored by
+  the kit's `sync.sh`: fix the master, never here.

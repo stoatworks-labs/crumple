@@ -1,9 +1,12 @@
 # crumple
 
 > **AI-assisted project.** This codebase was created with [Claude](https://claude.com/claude-code)
-> (Anthropic), directed and reviewed by a human author. It's **never been
-> loaded into Resolume on a Mac**, only into Arena on Windows, on a software
-> rasteriser. Everything below is measured by an offline harness
+> (Anthropic), directed and reviewed by a human author. On a Mac, **Resolume
+> has only checked its presets**: in Arena 7.29 all six are listed and each
+> recalls exactly through Arena's REST API, and each was drawn there as a
+> still, never watched moving. v0.1.0 was loaded into Arena on Windows, on a
+> software rasteriser; v0.1.1 on Windows: WINDOWS_PENDING. Everything else
+> below is measured by an offline harness
 > that drives the plugin's own class in a headless GL context, starting with the
 > central claim, that paper bends but doesn't stretch: across a straight ridge of
 > slope s the print must pull in by exactly ½s² of the ridge's width, and it does,
@@ -111,18 +114,77 @@ What falls out of that, without anything being drawn on:
   crease marks) and Paper (the colour they show).
 - **Audio:** Audio (Resolume's FFT buffer) and Audio Scrunch. The level, and
   harder on a kick, adds to Crumple, so the sheet scrunches to the music.
+  The sum stops at 1, so keep Crumple at 0.4 or under to leave the music
+  room: at the default 0.85 there's only 0.15 left.
 - **Output:** View (*Picture*, or the *Height*, *Normals* or *Stretch* on its
   own) and Mix.
 
 Every length is a fraction of the frame height, so the same settings crumple
 the same sheet at any raster.
 
+## Presets in Resolume's preset menu
+
+From v0.1.1, Resolume's own preset menu (the dropdown at the top of the
+effect's panel) has six for SW Crumple. Crumple has no Preset control of its
+own, so all six live only in that menu:
+
+- **Balled Up**: screwed up hard and barely smoothed out, four generations of
+  creases, deep shadows.
+- **Ironed Flat**: fully crumpled, then pressed most of the way flat, with
+  the crease marks left in.
+- **Raking Light**: the lamp low (about 18°) on the left, so every ridge
+  throws its shadow to the right.
+- **Folded Map**: big facets in two generations, half smoothed out, like a
+  map opened out once too often.
+- **Old Newsprint**: yellowed paper and heavy wear, with no sheen. The yellow
+  shows only along the crease marks.
+- **Scrunch to the Beat**: Crumple low and Audio Scrunch up, so the sheet
+  scrunches with the music. It needs audio routed into Resolume; with none
+  it sits lightly crumpled.
+
+There's nothing to install: the first time Arena or Avenue loads the effect,
+it writes them into `Documents/Resolume Arena/Presets/Video Effects/SW Crumple/`
+(Avenue's own folder in Avenue) before Resolume reads that folder. Loaded
+anywhere but Resolume, it writes nothing. They set every other control, and
+leave Audio, View, Mix, Seed, Detail and Arena's Opacity alone: the audio
+routing, the view, how you're mixing it, which sheet you picked and what the
+solve costs are yours. Crumple only replaces a preset it wrote and you
+haven't changed: edit one and yours stays, delete one and it stays gone.
+Delete the `SW Crumple` folder to get all six back, or set
+`STOATWORKS_ARENA_PRESETS=off` to stop it writing anything.
+
+Picking a preset that changes Scale or Layers rebuilds the sheet once, a
+one-frame hitch of a few milliseconds.
+
 ## Status
 
-**v0.1.0, 2026-09-23, and still early days.**
+**v0.1.1, and still early days.** v0.1.0 came out on 2026-09-23. v0.1.1 adds
+the presets above, and:
 
-It's been loaded into **Resolume Arena 7.27.1 on Windows only, and only on
-a software rasteriser**. The machine is win-lab, an x64 Windows 11 VM with
+- **Audio Scrunch follows the music under Resolume's repeat draws.**
+  Resolume draws each frame more than once (preview, output, thumbnails),
+  and before, any sound pinned
+  the level at full scale: the scrunch pushed the sheet a fixed amount, and a
+  kick showed for one frame in only one of preview or output. Now the level
+  and the kicks drive the crumple, and every view shows the same picture.
+- **Keyed clips:** soft edges no longer glow brighter than the clip on lit
+  folds and sheen highlights.
+- The quarter-second jump in the audio response a few frames after the
+  effect starts is gone.
+- Crumple hands Resolume back its own shader, buffer and texture bindings,
+  where before it cleared them.
+- The log is written even when your home folder's path has an apostrophe in
+  it.
+
+On macOS, **Resolume has only checked the presets.** v0.1.1 was loaded in
+Arena 7.29 on macOS, and every one of the six presets is listed under SW
+Crumple and recalls exactly the values `presets/arena.json` asks for, read
+back through Arena's REST API. Each was drawn there as a still; none was
+watched moving, so the fixes above are proven by the harness, not in
+Resolume.
+
+v0.1.0 was loaded into **Resolume Arena 7.27.1 on Windows, on a software
+rasteriser**. The machine is win-lab, an x64 Windows 11 VM with
 no GPU, where OpenGL is Mesa llvmpipe 26.2.0. The DLL was built there with
 MSVC 2022 and vcpkg's `x64-windows-static-md`. In Arena:
 
@@ -137,10 +199,10 @@ MSVC 2022 and vcpkg's `x64-windows-static-md`. In Arena:
 
 `oxbow selftest` on the same VM rendered 120 frames with no GL error. Nothing
 is known about performance on Windows, or about the RGBA32F float blending
-the sheet draw relies on when it runs on a real Windows GPU. It's never been
-loaded into Arena on macOS. There's no OpenFX port and there are no factory
-presets. Everything below was built and measured on macOS (Apple Silicon, M4
-Max).
+the sheet draw relies on when it runs on a real Windows GPU. v0.1.1 on
+Windows: WINDOWS_PENDING. There's no OpenFX port, and no Preset control of its
+own: the six presets are in Resolume's own menu only. Everything below was
+built and measured on macOS (Apple Silicon, M4 Max).
 
 What's measured, on this Mac:
 
@@ -152,8 +214,13 @@ What's measured, on this Mac:
 | shadow | a ridge 0.08 high under a 20° lamp ends its shadow at **0.7824** (1080p), against H/tan e = 0.7802; the bound is the march step's worth, 0.0064 |
 | identity | Crumple 0: the output is the picture **exactly**, at two rasters and with a host texture padded beyond its picture (MaxUV). Crumpled hard, the padding never shows |
 | monotone | 2,466 junctions and 4,863 facets, the same bit for bit from the same seed. No corner ever moves back towards the flat sheet as Crumple rises, and the facets tile the frame |
-| GL state | viewport, vertex array, program, active unit, framebuffer, blend, scissor, clear colour and eight texture units are all as the host left them |
-| negative controls | **6** deliberately wrong models, **all 6** detected. The frame-coverage line of `--monotone` has none |
+| GL state | viewport, vertex array, array buffer, program, active unit, framebuffer, blend, scissor, clear colour, pixel alignment and eight texture units, the host's own textures on four of them, are all as the host left them. Under this check v0.1.0 cleared the host's array buffer, program and textures |
+| keyed clips | from v0.1.1: the card at alpha ½ comes out as exactly half the opaque output as an 8-bit host stores it, every channel (v0.1.0: 31,569 pixels brighter than their alpha) |
+| clock | from v0.1.1: Resolume's millisecond clock, drawn three times a frame, is joined in the host's own step, 0.0167 s (v0.1.0: 0.25 s) |
+| constructor | from v0.1.1: microseconds, and no disk; the log folder is made at InitGL without a shell, even through a quote in its path (v0.1.0 wrote no log through such a path) |
+| repeat draws | from v0.1.1: 90 frames on a beat with Audio Scrunch on, each drawn 3 and 12 times at one host time, are byte for byte the take drawn once (v0.1.0: 89 of 90 frames differed) |
+| Arena presets | from v0.1.1: the preset XML compiled into the plugin is exactly what `presets/arena.json` says |
+| negative controls | **8** deliberately wrong models, **all 8** detected. The frame-coverage line of `--monotone`, `--state`, `--construct` and the repeat draws have none |
 | dead controls | **20** parameters, all live |
 
 Render cost (`crtest --bench`, four generations): a still sheet is built once,
@@ -202,10 +269,21 @@ are universal (arm64 + x86_64); Windows needs GLEW via vcpkg.
     ./build/crtest --shadow                   a ridge's shadow is H / tan e long
     ./build/crtest --monotone                 crumpling only deepens the sheet
     ./build/crtest --state                    the host's GL state comes back as it went in
-    ./build/crtest --negative                 every check above, against a wrong model
+    ./build/crtest --alpha                    a keyed clip is the opaque one, faded by its alpha
+    ./build/crtest --clock                    Resolume's millisecond clock joined without a jump
+    ./build/crtest --construct                the constructor takes microseconds, no disk
+    ./build/crtest --film 90 --beat --repeat 3 > f.raw
+                                              each frame drawn three times, as Resolume does
+    ./build/crtest --negative                 every numeric check above, against a wrong model
     ./build/crtest --bench                    still and moving, 720p through 4K
     python3 tools/sweep.py                    no control is silently dead
-    tools/verify.sh                           all of it, in about fifteen seconds
+    tools/verify.sh                           all of it, in about twenty seconds
+
+The presets in Resolume's menu are written down by hand in
+`presets/arena.json`. `arena_presets.py build .`, from the fleet's preset kit
+(stoatworks-backend/resolume-presets), turns that into the XML under
+`presets/arena/`, which is committed and compiled into the plugin, and
+`tools/verify.sh` checks the XML is still what the JSON says.
 
     ./build/crtest --film 600 --size 1280x720 --script docs/demo.cues \
       | ffmpeg -f rawvideo -pix_fmt rgba -s 1280x720 -r 60 -i - demo.mp4
