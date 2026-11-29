@@ -36,15 +36,15 @@ offline harness from Resolume's own demo clips rather than captured from Resolum
 
 ## Download
 
-**[v0.1.0](https://github.com/stoatworks-labs/crumple/releases/tag/v0.1.0)** — prebuilt for macOS and Windows. Pick your platform:
+**[v0.1.1](https://github.com/stoatworks-labs/crumple/releases/tag/v0.1.1)** — prebuilt for macOS and Windows. Pick your platform:
 
 <details>
 <summary><b>macOS</b> — Universal (Apple Silicon + Intel)</summary>
 
 | Build | Download | Size |
 | --- | --- | --- |
-| Universal (Apple Silicon + Intel) · .dmg disk image | [`crumple-0.1.0-macos-universal.dmg`](https://github.com/stoatworks-labs/crumple/releases/download/v0.1.0/crumple-0.1.0-macos-universal.dmg) | 240 KB |
-| Universal (Apple Silicon + Intel) · .zip archive | [`crumple-macos-universal.zip`](https://github.com/stoatworks-labs/crumple/releases/latest/download/crumple-macos-universal.zip) | 203 KB |
+| Universal (Apple Silicon + Intel) · .dmg disk image | [`crumple-0.1.1-macos-universal.dmg`](https://github.com/stoatworks-labs/crumple/releases/download/v0.1.1/crumple-0.1.1-macos-universal.dmg) | 283 KB |
+| Universal (Apple Silicon + Intel) · .zip archive | [`crumple-macos-universal.zip`](https://github.com/stoatworks-labs/crumple/releases/latest/download/crumple-macos-universal.zip) | 239 KB |
 
 </details>
 
@@ -53,8 +53,8 @@ offline harness from Resolume's own demo clips rather than captured from Resolum
 
 | Build | Download | Size |
 | --- | --- | --- |
-| x64 · .exe installer | [`crumple-0.1.0-windows-x86_64-setup.exe`](https://github.com/stoatworks-labs/crumple/releases/download/v0.1.0/crumple-0.1.0-windows-x86_64-setup.exe) | 229 KB |
-| x64 · .zip archive | [`crumple-windows-x86_64.zip`](https://github.com/stoatworks-labs/crumple/releases/latest/download/crumple-windows-x86_64.zip) | 124 KB |
+| x64 · .exe installer | [`crumple-0.1.1-windows-x86_64-setup.exe`](https://github.com/stoatworks-labs/crumple/releases/download/v0.1.1/crumple-0.1.1-windows-x86_64-setup.exe) | 274 KB |
+| x64 · .zip archive | [`crumple-windows-x86_64.zip`](https://github.com/stoatworks-labs/crumple/releases/latest/download/crumple-windows-x86_64.zip) | 151 KB |
 
 </details>
 
